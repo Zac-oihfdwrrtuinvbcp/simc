@@ -1069,6 +1069,9 @@ struct add_t : public pet_t
 
   double health_percentage() const override
   {
+    if ( !resources.is_infinite( RESOURCE_HEALTH ) )
+      return pet_t::health_percentage();
+
     timespan_t remainder = timespan_t::zero();
     timespan_t divisor   = timespan_t::zero();
     if ( duration > timespan_t::zero() )
@@ -1087,7 +1090,7 @@ struct add_t : public pet_t
 
   timespan_t time_to_percent( double percent ) const override
   {
-    if ( duration > timespan_t::zero() )
+    if ( duration > timespan_t::zero() && resources.is_infinite( RESOURCE_HEALTH ) )
     {
       if ( duration == expiration->remains() )
         return duration * ( 100.0 - percent ) * 0.01;
