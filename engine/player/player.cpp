@@ -14017,6 +14017,15 @@ void player_t::check_resource_callback_deactivation()
 }
 
 /**
+ * Remove all resource callbacks, for actors that are reused as something else.
+ */
+void player_t::clear_resource_callbacks()
+{
+  resource_callbacks.clear();
+  has_active_resource_callbacks = false;
+}
+
+/**
  * Reset resource callback system.
  */
 void player_t::reset_resource_callbacks()

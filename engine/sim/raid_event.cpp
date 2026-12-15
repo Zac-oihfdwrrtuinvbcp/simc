@@ -1199,6 +1199,8 @@ struct pull_event_t final : raid_event_t
       adds[ i ]->resources.infinite_resource[ RESOURCE_HEALTH ] = false;
       adds[ i ]->init_resources( true );
       adds[ i ]->pull_event = this;
+      // Mobs are recycled between pulls: drop the first_pct/last_pct callbacks of the pull they were in before
+      adds[ i ]->clear_resource_callbacks();
       adds[ i ]->type = spawn_parameters[ i ].boss ? ENEMY_ADD_BOSS : ENEMY_ADD;
       adds[ i ]->race = spawn_parameters[ i ].race;
       std::string mob_name = name + "_" + spawn_parameters[ i ].name;
