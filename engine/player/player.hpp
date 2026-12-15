@@ -1488,6 +1488,8 @@ private:
   void check_resource_change_for_callback( resource_e resource, double previous_amount, double previous_pct_points );
 
 public:
+  void clear_resource_callbacks();
+
   // Figure out another actor, by name. Prioritizes pets > harmful targets >
   // other players. Used by "actor.<name>" expression currently.
   virtual player_t* actor_by_name_str( util::string_view ) const;
