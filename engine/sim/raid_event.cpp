@@ -53,6 +53,7 @@ struct adds_event_t final : public raid_event_t
   std::string enemy_type_str;
   player_e enemy_type;
   bool same_duration;
+  bool finite_health;
   double vulnerable;
 
   adds_event_t( sim_t* s, util::string_view options_str )
@@ -76,6 +77,7 @@ struct adds_event_t final : public raid_event_t
       enemy_type_str(),
       enemy_type( ENEMY_ADD ),
       same_duration( false ),
+      finite_health( false ),
       vulnerable( 0.0 )
   {
     add_option( opt_string( "master", master_str ) );
@@ -93,6 +95,7 @@ struct adds_event_t final : public raid_event_t
     add_option( opt_string( "race", race_str ) );
     add_option( opt_string( "type", enemy_type_str ) );
     add_option( opt_bool( "same_duration", same_duration ) );
+    add_option( opt_bool( "finite_health", finite_health ) );
     add_option( opt_float( "vulnerable", vulnerable ) );
 
     parse_options( options_str );
@@ -325,6 +328,16 @@ struct adds_event_t final : public raid_event_t
       }
 
       adds[ i ]->summon( add_duration );
+
+      // Adds die when their health runs out instead of only when their duration ends. pet_t::init_resources() gives
+      // pets their owner's health, so set the add's own health afterwards.
+      if ( finite_health )
+      {
+        auto& r = adds[ i ]->resources;
+        r.infinite_resource[ RESOURCE_HEALTH ] = false;
+        r.initial[ RESOURCE_HEALTH ] = r.max[ RESOURCE_HEALTH ] = r.current[ RESOURCE_HEALTH ] = health;
+      }
+
       adds[ i ]->x_position = x_offset + spawn_x_coord;
       adds[ i ]->y_position = y_offset + spawn_y_coord;
 
