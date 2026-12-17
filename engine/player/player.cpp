@@ -14809,6 +14809,23 @@ void player_t::acquire_target( retarget_source event, player_t* context )
 
     trigger_ready();
   }
+  // The player's target can already be the candidate while some actions are still on the enemy that just died
+  // (player_t::target changed on an arise, actions keep a living target): move those actions too, or they stay on a dead
+  // enemy and the player stops acting. action_t::acquire_target leaves actions whose target is alive alone.
+  else if ( candidate_target && event == retarget_source::ACTOR_DEMISE )
+  {
+    bool moved = false;
+    for ( action_t* action : action_list )
+    {
+      if ( action->target == context )
+      {
+        action->acquire_target( event, context, candidate_target );
+        moved = true;
+      }
+    }
+    if ( moved )
+      trigger_ready();
+  }
   // If we really cannot find any sensible target, fall back to the first invulnerable target
   else if ( ! candidate_target && first_invuln_target && first_invuln_target != target )
   {
