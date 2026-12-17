@@ -4,6 +4,7 @@
 // ==========================================================================
 
 #include "action/heal.hpp"
+#include <map>
 #include "action/action.hpp"
 #include "action/action_state.hpp"
 #include "action/spell.hpp"
@@ -405,9 +406,10 @@ struct pull_event_t final : raid_event_t
   struct mob_t : public pet_t
   {
     pull_event_t* pull_event;
+    size_t order;   // place in the pull's enemies string: a mob arriving late is targeted in this order, not last
 
     mob_t( player_t* o, util::string_view n = "Mob", pet_e pt = PET_ENEMY )
-      : pet_t( o->sim, o, n, pt ), pull_event( nullptr )
+      : pet_t( o->sim, o, n, pt ), pull_event( nullptr ), order( 0 )
     {
     }
 
@@ -955,8 +957,10 @@ struct pull_event_t final : raid_event_t
     bool boss = false;
     double health = 0;
     race_e race = RACE_HUMANOID;
+    timespan_t arrive = 0_ms;   // after the pull spawns (5th field of the enemy string, seconds; default 0)
   };
   std::vector<spawn_parameter> spawn_parameters;
+  std::vector<event_t*> arrive_events;   // pending late arrivals of the running pull
 
   spawner::pet_spawner_t<mob_t, player_t>* adds_spawner;
 
@@ -1114,8 +1118,10 @@ struct pull_event_t final : raid_event_t
             if ( splits.size() > 2 )
               spawn.race = util::parse_race_type( util::tokenize_fn( splits[ 2 ] ) );
             int clone = 1;
-            if ( splits.size() > 3 )
+            if ( splits.size() > 3 && !splits[ 3 ].empty() )
               clone = util::to_int( splits[ 3 ] );
+            if ( splits.size() > 4 )
+              spawn.arrive = timespan_t::from_seconds( util::to_double( splits[ 4 ] ) );
 
             spawn_parameters.emplace_back( spawn );
             for ( int i = 1; i < clone; i++ )
@@ -1140,8 +1146,8 @@ struct pull_event_t final : raid_event_t
 
   void mob_demise()
   {
-    // Don't schedule another pull until all mobs from this one demise.
-    if ( adds_spawner->active_pets().empty() )
+    // Don't schedule another pull until all mobs from this one demise, late arrivals included.
+    if ( adds_spawner->active_pets().empty() && arrive_events.empty() )
     {
       for ( auto& child_event : child_events )
       {
@@ -1191,30 +1197,26 @@ struct pull_event_t final : raid_event_t
       }
     }
 
-    auto adds = adds_spawner->spawn( as<unsigned>( spawn_parameters.size() ) );
-    double total_health = 0;
-    for ( size_t i = 0; i < adds.size(); i++ )
+    // Mobs with an arrival time spawn later (arrive_event_t); the rest now
+    std::vector<size_t> now;
+    std::map<timespan_t, std::vector<size_t>> later;
+    for ( size_t i = 0; i < spawn_parameters.size(); i++ )
     {
-      adds[ i ]->resources.base[ RESOURCE_HEALTH ] = spawn_parameters[ i ].health;
-      adds[ i ]->resources.infinite_resource[ RESOURCE_HEALTH ] = false;
-      adds[ i ]->init_resources( true );
-      adds[ i ]->pull_event = this;
-      // Mobs are recycled between pulls: drop the first_pct/last_pct callbacks of the pull they were in before
-      adds[ i ]->clear_resource_callbacks();
-      adds[ i ]->type = spawn_parameters[ i ].boss ? ENEMY_ADD_BOSS : ENEMY_ADD;
-      adds[ i ]->race = spawn_parameters[ i ].race;
-      std::string mob_name = name + "_" + spawn_parameters[ i ].name;
-      sim->print_log( "Renaming {} to {}", adds[ i ]->name_str, mob_name );
-      adds[ i ]->full_name_str = adds[ i ]->name_str = mob_name;
-      total_health += spawn_parameters[ i ].health;
-      adds[ i ]->change_position( POSITION_FRONT );
+      if ( spawn_parameters[ i ].arrive > 0_ms )
+        later[ spawn_parameters[ i ].arrive ].push_back( i );
+      else
+        now.push_back( i );
     }
+    for ( auto& [ t, idx ] : later )
+      arrive_events.push_back( make_event<arrive_event_t>( *sim, this, t, idx ) );
+
+    double total_health = spawn_mobs( now );
 
     if ( shared_health )
       redistribute_event = make_event<redistribute_event_t>( *sim, this );
 
     sim->print_log( "Spawned Pull {}: {} mobs with {} total health, {:.1f}s delay from previous",
-                    pull, adds.size(), total_health, delay.total_seconds() );
+                    pull, now.size(), total_health, delay.total_seconds() );
 
     regenerate_cache();
 
@@ -1234,8 +1236,93 @@ struct pull_event_t final : raid_event_t
       raid_event->combat_begin();
   }
 
+  // Spawn the mobs spawn_parameters[ idx ]; returns their total health, and the mobs in *out
+  double spawn_mobs( const std::vector<size_t>& idx, std::vector<mob_t*>* out = nullptr )
+  {
+    if ( idx.empty() )
+      return 0;
+    auto adds = adds_spawner->spawn( as<unsigned>( idx.size() ) );
+    if ( out )
+      out->assign( adds.begin(), adds.end() );
+    double total_health = 0;
+    for ( size_t k = 0; k < adds.size(); k++ )
+    {
+      const auto& sp = spawn_parameters[ idx[ k ] ];
+      adds[ k ]->resources.base[ RESOURCE_HEALTH ] = sp.health;
+      adds[ k ]->resources.infinite_resource[ RESOURCE_HEALTH ] = false;
+      adds[ k ]->init_resources( true );
+      adds[ k ]->pull_event = this;
+      adds[ k ]->order = idx[ k ];
+      // Mobs are recycled between pulls: drop the first_pct/last_pct callbacks of the pull they were in before
+      adds[ k ]->clear_resource_callbacks();
+      adds[ k ]->type = sp.boss ? ENEMY_ADD_BOSS : ENEMY_ADD;
+      adds[ k ]->race = sp.race;
+      std::string mob_name = name + "_" + sp.name;
+      sim->print_log( "Renaming {} to {}", adds[ k ]->name_str, mob_name );
+      adds[ k ]->full_name_str = adds[ k ]->name_str = mob_name;
+      total_health += sp.health;
+      adds[ k ]->change_position( POSITION_FRONT );
+    }
+    return total_health;
+  }
+
+  struct arrive_event_t : public event_t
+  {
+    pull_event_t* pull;
+    std::vector<size_t> idx;
+
+    arrive_event_t( pull_event_t* pull_, timespan_t t, std::vector<size_t> idx_ )
+      : event_t( *pull_->sim, t ), pull( pull_ ), idx( std::move( idx_ ) )
+    { }
+
+    const char* name() const override
+    { return "pull_arrive_event"; }
+
+    void execute() override
+    {
+      auto& v = pull->arrive_events;
+      v.erase( std::remove( v.begin(), v.end(), this ), v.end() );
+      pull->arrive( idx );
+    }
+  };
+
+  // Late arrivals: spawn them, then give each its place among this pull's mobs in the target list (players target and
+  // cleave the list in order; arise put them last)
+  void arrive( const std::vector<size_t>& idx )
+  {
+    auto& tl = sim->target_non_sleeping_list;
+    std::vector<mob_t*> arrived;
+    double hp = spawn_mobs( idx, &arrived );
+    for ( auto* m : arrived )
+    {
+      size_t pos = tl.size();
+      for ( size_t i = 0; i < tl.size(); i++ )
+      {
+        auto* o = dynamic_cast<mob_t*>( tl[ i ] );
+        if ( o && o != m && o->pull_event == this && o->order > m->order )
+        {
+          pos = i;
+          break;
+        }
+      }
+      if ( pos < tl.size() )
+        tl.move_to( m, pos );
+    }
+    sim->print_log( "Pull {}: {} mobs arrived with {} total health", pull, idx.size(), hp );
+    // No retarget here: arise() already offered the mob to every player. Changing player->target now would leave its
+    // actions on the old mob, and when that one dies the player sees no change of target and stops acting.
+    regenerate_cache();
+    for ( auto p : affected_players )
+      if ( p->is_player() )
+        p->trigger_ready();
+  }
+
   void _finish() override
   {
+    for ( auto* e : arrive_events )
+      event_t::cancel( e );
+    arrive_events.clear();
+
     double length = ( sim->current_time() - spawn_time ).total_seconds();
     sim->print_log( "Finished Pull {} in {:.1f} seconds", pull, length );
     real_duration.add( length );
@@ -1298,6 +1385,7 @@ struct pull_event_t final : raid_event_t
       raid_event->reset();
 
     redistribute_event = nullptr;
+    arrive_events.clear();
   }
 
   double parse_health( util::string_view str )
