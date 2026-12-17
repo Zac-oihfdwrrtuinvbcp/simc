@@ -42,6 +42,19 @@ public:
     trigger_callbacks( _data.back() );
   }
 
+  /* Move an element already in the vector to position i (counted without it), keeping the others in order
+   */
+  void move_to( const T& x, size_t i )
+  {
+    auto it = range::find( _data, x );
+    if ( it == _data.end() )
+      return;
+    T value = std::move( *it );
+    _data.erase( it );
+    _data.insert( _data.begin() + std::min( i, _data.size() ), std::move( value ) );
+    trigger_callbacks( value );
+  }
+
   void find_and_erase( const T& x )
   {
     find_and_erase_impl( x, [this](auto it) { _data.erase( it ); } );
