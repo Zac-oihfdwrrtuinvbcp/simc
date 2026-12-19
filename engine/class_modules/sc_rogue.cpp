@@ -1153,7 +1153,7 @@ public:
     int initial_supercharged_cp = 0;
     bool rogue_ready_trigger = true;
     bool priority_rotation = false;
-    bool blade_flurry_spread = false;
+    bool blade_flurry_spread = true; // on by default: off = the first targets in the list, as upstream
     double the_first_dance_trigger_rate = 0.75;
   } options;
 
@@ -3950,7 +3950,8 @@ struct blade_flurry_attack_t : public rogue_attack_t
     affected_by.fazed_damage = !p->is_ptr(); // Not in spell data, scripted fix on 2025-04-30
   }
 
-  // blade_flurry_spread: with more secondary targets than the cap, each cleave picks its targets at random instead of the
+  // blade_flurry_spread (default on, blade_flurry_spread=0 for upstream behaviour): with more secondary targets than the cap,
+  // each cleave picks its targets at random instead of the
   // first ones in the target list, so the cleave spreads evenly and small adds spawned mid-pull die first
   std::vector<player_t*>& target_list() const override
   {
