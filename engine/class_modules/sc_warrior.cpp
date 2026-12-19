@@ -915,6 +915,7 @@ public:
   bool validate_actor() override;
   double composite_attribute( attribute_e attr ) const override;
   double composite_attribute_multiplier( attribute_e attr ) const override;
+  double composite_player_target_armor( player_t* target ) const override;
   double matching_gear_multiplier( attribute_e attr ) const override;
   double composite_armor_multiplier() const override;
   double composite_bonus_armor() const override;
@@ -1659,6 +1660,27 @@ struct warrior_spell_t : public warrior_action_t<spell_t>
   }
 };
 
+// Arms 12.2 4pc Void Detonation ==============================================
+struct void_detonation_t : public warrior_action_t<spell_t>
+{
+  int stacks;
+  double multiplier;
+
+  void_detonation_t( util::string_view name, warrior_t* p, double mult )
+    : warrior_action_t( name, p, p->spell.void_detonation ), stacks( 1 ), multiplier( mult )
+  {
+    background = true;
+    aoe = -1;
+    reduced_aoe_targets = data().effectN( 2 ).base_value();
+    target_filter_callback = secondary_targets_only();
+  }
+
+  double composite_da_multiplier( const action_state_t* state ) const override
+  {
+    return warrior_action_t::composite_da_multiplier( state ) * stacks * multiplier;
+  }
+};
+
 struct warrior_attack_t : public warrior_action_t<melee_attack_t>
 {  // Main Warrior Attack Class
   double slayers_strike_proc_chance;
@@ -1708,9 +1730,15 @@ struct warrior_attack_t : public warrior_action_t<melee_attack_t>
 
     if ( p()->sets->has_set_bonus( WARRIOR_ARMS, MID3, B4 ) && s->proc_type() == PROC1_MELEE_ABILITY &&
          applies_void_burn && s->result == RESULT_CRIT && p()->active.void_detonation_crit &&
-         p()->active.void_burn && p()->active.void_burn->get_dot( s->target )->is_ticking() )
+         p()->active.void_burn )
     {
-      p()->active.void_detonation_crit->execute_on_target( s->target );
+      dot_t* dot = p()->active.void_burn->get_dot( s->target );
+      if ( dot && dot->is_ticking() )
+      {
+        auto detonation   = debug_cast<void_detonation_t*>( p()->active.void_detonation_crit );
+        detonation->stacks = dot->current_stack();
+        detonation->execute_on_target( s->target );
+      }
     }
 
     if ( p()->buff.void_infusion && p()->buff.void_infusion->up() && p()->active.void_burn &&
@@ -3830,26 +3858,6 @@ struct colossus_smash_t : public warrior_attack_t
 };
 
 // Arms 12.2 2pc/4pc ===========================================================
-struct void_detonation_t : public warrior_action_t<spell_t>
-{
-  int stacks;
-  double multiplier;
-
-  void_detonation_t( util::string_view name, warrior_t* p, double mult )
-    : warrior_action_t( name, p, p->spell.void_detonation ), stacks( 1 ), multiplier( mult )
-  {
-    background = true;
-    aoe = -1;
-    reduced_aoe_targets = data().effectN( 2 ).base_value();
-    target_filter_callback = secondary_targets_only();
-  }
-
-  double composite_da_multiplier( const action_state_t* state ) const override
-  {
-    return warrior_action_t::composite_da_multiplier( state ) * stacks * multiplier;
-  }
-};
-
 struct void_burn_t : public warrior_action_t<spell_t>
 {
   void_burn_t( warrior_t* p ) : warrior_action_t( "void_burn", p, p->spell.void_burn )
@@ -4551,7 +4559,6 @@ struct fatality_t : public warrior_attack_t
   fatality_t( warrior_t* p ) : warrior_attack_t( "fatality", p, p->find_spell( 383706 ) )
   {
     background = true;
-    may_crit   = false;
   }
 
   double composite_target_multiplier( player_t* target ) const override
@@ -9440,6 +9447,19 @@ double warrior_t::composite_attribute( attribute_e attr ) const
   }
 
   return p;
+}
+
+// warrior_t::composite_player_target_armor =================================
+
+double warrior_t::composite_player_target_armor( player_t* target ) const
+{
+  double a = parse_player_effects_t::composite_player_target_armor( target );
+
+  // Master of Warfare's Heroic Strike buff: effect #1 is Modify Target Armor% per stack
+  if ( buff.master_of_warfare->check() )
+    a *= 1.0 - buff.master_of_warfare->check() * buff.master_of_warfare->data().effectN( 1 ).percent();
+
+  return a;
 }
 
 // warrior_t::composite_attribute_multiplier ================================
