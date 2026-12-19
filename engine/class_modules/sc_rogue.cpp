@@ -1153,6 +1153,7 @@ public:
     int initial_supercharged_cp = 0;
     bool rogue_ready_trigger = true;
     bool priority_rotation = false;
+    bool blade_flurry_spread = false;
     double the_first_dance_trigger_rate = 0.75;
   } options;
 
@@ -3947,6 +3948,16 @@ struct blade_flurry_attack_t : public rogue_attack_t
                                                p->talent.outlaw.dancing_steel->effectN( 3 ).base_value() );
     target_filter_callback = secondary_targets_only();
     affected_by.fazed_damage = !p->is_ptr(); // Not in spell data, scripted fix on 2025-04-30
+  }
+
+  // blade_flurry_spread: with more secondary targets than the cap, each cleave picks its targets at random instead of the
+  // first ones in the target list, so the cleave spreads evenly and small adds spawned mid-pull die first
+  std::vector<player_t*>& target_list() const override
+  {
+    auto& tl = rogue_attack_t::target_list();
+    if ( p()->options.blade_flurry_spread && aoe > 0 && tl.size() > as<size_t>( aoe ) )
+      rng().shuffle( tl.begin(), tl.end() );
+    return tl;
   }
 
   double composite_aoe_multiplier( const action_state_t* state ) const override
@@ -11731,6 +11742,7 @@ void rogue_t::create_options()
   add_option( opt_int( "fixed_rtb", options.fixed_rtb, 0, 4 ) );
   add_option( opt_func( "fixed_rtb_odds", parse_fixed_rtb_odds ) );
   add_option( opt_bool( "priority_rotation", options.priority_rotation ) );
+  add_option( opt_bool( "blade_flurry_spread", options.blade_flurry_spread ) );
   add_option( opt_float( "the_first_dance_trigger_rate", options.the_first_dance_trigger_rate, 0, 1 ) );
 }
 
@@ -11761,6 +11773,7 @@ void rogue_t::copy_from( player_t* source )
   options.fixed_rtb_odds = rogue->options.fixed_rtb_odds;
   options.rogue_ready_trigger = rogue->options.rogue_ready_trigger;
   options.priority_rotation = rogue->options.priority_rotation;
+  options.blade_flurry_spread = rogue->options.blade_flurry_spread;
 
   options.the_first_dance_trigger_rate = rogue->options.the_first_dance_trigger_rate;
 }
