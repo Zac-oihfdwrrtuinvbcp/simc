@@ -3735,6 +3735,8 @@ std::unique_ptr<expr_t> sim_t::create_expression( util::string_view name_str )
       sim_t* s;
       std::string type;
       std::string filter;
+      std::vector<raid_event_t*> matching;  // built once instead of on every evaluation (speed)
+      size_t n_raid_events = 0;             // raid events when it was built; rebuilt if any was added since
 
       raid_event_expr_t( sim_t* s, util::string_view type, util::string_view filter )
         : expr_t( fmt::format( "raid_event_{}_{}", type, filter ) ), s( s ), type( type ), filter( filter )
@@ -3742,7 +3744,12 @@ std::unique_ptr<expr_t> sim_t::create_expression( util::string_view name_str )
 
       double evaluate() override
       {
-        return raid_event_t::evaluate_raid_event_expression( s, type, filter, false, nullptr );
+        if ( n_raid_events != s->raid_events.size() || matching.empty() )
+        {
+          matching      = raid_event_t::matching_raid_events( s, type );
+          n_raid_events = s->raid_events.size();
+        }
+        return raid_event_t::evaluate_raid_event_expression( s, type, filter, false, nullptr, matching );
       }
     };
 

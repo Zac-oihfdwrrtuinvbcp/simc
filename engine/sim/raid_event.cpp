@@ -3244,8 +3244,45 @@ bool raid_event_t::filter_player( const player_t* p )
   return false;
 }
 
+// raid_event_t::matching_raid_events =======================================
+// The raid events a raid_event.<type_or_name>.<filter> expression looks at, in order (an event can be in it more than
+// once). Fixed once every raid event is created, so expressions build it once (raid_event_expr_t in sim.cpp).
+
+std::vector<raid_event_t*> raid_event_t::matching_raid_events( sim_t* s, util::string_view type_or_name )
+{
+  // correct for "damage" type event
+  if ( util::str_compare_ci( type_or_name, "damage" ) )
+    type_or_name = "raid_damage_";
+
+  // filter the list for raid events that match the type requested
+  std::vector<raid_event_t*> matching_events;
+
+  // Add all raid event which match type or name
+  for ( const auto& raid_event : s->raid_events )
+  {
+    if ( s->fight_style == FIGHT_STYLE_DUNGEON_ROUTE && util::str_prefix_ci( type_or_name, "adds" ) && raid_event->type == "pull" )
+      matching_events.push_back( raid_event.get() );
+
+    if ( util::str_prefix_ci( raid_event->type, type_or_name ) )
+      matching_events.push_back( raid_event.get() );
+
+    if ( util::str_prefix_ci( raid_event->name, type_or_name ) )
+      matching_events.push_back( raid_event.get() );
+  }
+
+  return matching_events;
+}
+
 double raid_event_t::evaluate_raid_event_expression( sim_t* s, util::string_view type_or_name, util::string_view filter,
                                                      bool test_filter, bool* is_constant )
+{
+  return evaluate_raid_event_expression( s, type_or_name, filter, test_filter, is_constant,
+                                         matching_raid_events( s, type_or_name ) );
+}
+
+double raid_event_t::evaluate_raid_event_expression( sim_t* s, util::string_view type_or_name, util::string_view filter,
+                                                     bool test_filter, bool* is_constant,
+                                                     const std::vector<raid_event_t*>& matching_events )
 {
   // correct for "damage" type event
   if ( util::str_compare_ci( type_or_name, "damage" ) )
@@ -3263,22 +3300,6 @@ double raid_event_t::evaluate_raid_event_expression( sim_t* s, util::string_view
       if ( e->type == "pull" && e->num_starts > 0 && ( !last || e->pull > last->pull ) )
         last = dynamic_cast<pull_event_t*>( e.get() );
     return last ? last->fight_remains().total_seconds() : 0.0;
-  }
-
-  // filter the list for raid events that match the type requested
-  std::vector<raid_event_t*> matching_events;
-
-  // Add all raid event which match type or name
-  for ( const auto& raid_event : s->raid_events )
-  {
-    if ( s->fight_style == FIGHT_STYLE_DUNGEON_ROUTE && util::str_prefix_ci( type_or_name, "adds" ) && raid_event->type == "pull" )
-      matching_events.push_back( raid_event.get() );
-
-    if ( util::str_prefix_ci( raid_event->type, type_or_name ) )
-      matching_events.push_back( raid_event.get() );
-
-    if ( util::str_prefix_ci( raid_event->name, type_or_name ) )
-      matching_events.push_back( raid_event.get() );
   }
 
   if ( matching_events.empty() )
