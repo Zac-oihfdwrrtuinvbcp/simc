@@ -95,6 +95,10 @@ public:
   static void report( sim_t* sim, report::sc_html_stream& os );
   static double evaluate_raid_event_expression( sim_t* s, util::string_view type, util::string_view filter,
                                                 bool test_filter, bool* is_constant );
+  static double evaluate_raid_event_expression( sim_t* s, util::string_view type, util::string_view filter,
+                                                bool test_filter, bool* is_constant,
+                                                const std::vector<raid_event_t*>& matching_events );
+  static std::vector<raid_event_t*> matching_raid_events( sim_t* s, util::string_view type_or_name );
 
 private:
   virtual void _start()  = 0;
