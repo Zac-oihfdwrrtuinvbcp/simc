@@ -961,6 +961,7 @@ struct pull_event_t final : raid_event_t
   };
   std::vector<spawn_parameter> spawn_parameters;
   std::vector<event_t*> arrive_events;   // pending late arrivals of the running pull
+  double spawned_health = 0;             // health of this pull's own mobs spawned so far (late arrivals too), for fight_remains()
 
   spawner::pet_spawner_t<mob_t, player_t>* adds_spawner;
 
@@ -1170,6 +1171,7 @@ struct pull_event_t final : raid_event_t
   void _start() override
   {
     spawn_time = sim->current_time();
+    spawned_health = 0;
 
     if ( bloodlust )
     {
@@ -1263,7 +1265,105 @@ struct pull_event_t final : raid_event_t
       total_health += sp.health;
       adds[ k ]->change_position( POSITION_FRONT );
     }
+    spawned_health += total_health;
     return total_health;
+  }
+
+  // Seconds until every enemy of this pull is dead: its mobs up now, late arrivals still to come (arrive_events) and, while
+  // the pull runs, chained packs (child adds events) not spawned yet, at when their pull_target reaches first_pct. One damage
+  // rate R for all of them, the pull's so far (health spawned - health left, own mobs and chained packs, over the time since
+  // the spawn), so the last one dies at max over the arrivals k of ( t_k + health arriving at t_k or later / R ), t_0 = now.
+  // Chained mobs outlive their pull (mob_demise ends it on its own mobs), so this counts them while they live.
+  // timespan_t::max() while nothing has been damaged yet. `raid_event.adds.fight_remains`, e.g. to hold a cooldown only for real downtime.
+  timespan_t fight_remains() const
+  {
+    double now = ( sim->current_time() - spawn_time ).total_seconds();
+    double left = 0, spawned = spawned_health, biggest = 0;
+    int alive = 0;
+    for ( auto* m : adds_spawner->active_pets() )
+    {
+      left += m->resources.current[ RESOURCE_HEALTH ];
+      biggest = std::max( biggest, m->resources.current[ RESOURCE_HEALTH ] );
+      alive++;
+    }
+
+    std::vector<std::pair<double, double>> coming;   // (seconds from now, health)
+    for ( auto* e : arrive_events )
+    {
+      auto* a = dynamic_cast<arrive_event_t*>( e );
+      double h = 0;
+      for ( size_t i : a->idx )
+        h += spawn_parameters[ i ].health;
+      coming.emplace_back( a->remains().total_seconds(), h );
+    }
+
+    for ( const auto& child : child_events )
+    {
+      auto* c = dynamic_cast<adds_event_t*>( child.get() );
+      if ( !c )
+        continue;
+      if ( c->num_starts > 0 )
+      {
+        spawned += c->health * c->adds_to_remove;
+        for ( size_t i = 0; i < c->adds_to_remove && i < c->adds.size(); i++ )
+          if ( !c->adds[ i ]->is_sleeping() )
+          {
+            left += c->adds[ i ]->resources.current[ RESOURCE_HEALTH ];
+            biggest = std::max( biggest, c->adds[ i ]->resources.current[ RESOURCE_HEALTH ] );
+            alive++;
+          }
+      }
+      else if ( up() )   // ended pulls deactivate their children: those never come
+      {
+        coming.emplace_back( -1.0, c->health * c->count );   // when: below, once R is known
+      }
+    }
+
+    double r = now > 0 ? ( spawned - left ) / now : 0;
+    if ( r <= 0 )
+      return timespan_t::max();
+
+    // When each chained pack not spawned yet comes: its pull_target's time to first_pct (mob_t::time_to_percent, the
+    // pull's rate shared over its mobs up), or, for a target still to arrive, its arrival plus the health it must lose at R
+    size_t n = 0;
+    for ( const auto& child : child_events )
+    {
+      auto* c = dynamic_cast<adds_event_t*>( child.get() );
+      if ( !c || c->num_starts > 0 || !up() )
+        continue;
+      auto& slot = coming[ arrive_events.size() + n++ ].first;
+      slot = 0;
+      if ( c->first_pct < 0 )
+      {
+        slot = std::max( 0.0, c->until_next().total_seconds() );
+        continue;
+      }
+      auto* t = sim->find_player( c->pull_target_str );
+      if ( t && !t->is_sleeping() )
+      {
+        slot = t->time_to_percent( c->first_pct ).total_seconds();
+        continue;
+      }
+      for ( const auto& sp : spawn_parameters )
+        if ( name + "_" + sp.name == c->pull_target_str && sp.arrive.total_seconds() > now )
+          slot = sp.arrive.total_seconds() - now + sp.health * ( 1 - c->first_pct / 100 ) / r;
+    }
+
+    // The queue: the last one dies at max over k of ( t_k + everything arriving at t_k or later / R )
+    coming.emplace_back( 0.0, left );
+    std::sort( coming.begin(), coming.end() );
+    double after = 0, end = 0;
+    for ( auto it = coming.rbegin(); it != coming.rend(); ++it )
+    {
+      after += it->second;
+      end = std::max( end, it->first + after / r );
+    }
+    // Not before the biggest mob up dies at its share of the rate (r / mobs up, as mob_t::time_to_percent): the rate so far
+    // came with Blade Flurry cleaving a full pack and drops as it thins, so the queue alone called ends 10-25 s early
+    // (Den of Nalorakk, 2026-12-20: 249 wrong holds of 4356 samples).
+    if ( alive > 0 )
+      end = std::max( end, biggest * alive / r );
+    return timespan_t::from_seconds( end );
   }
 
   struct arrive_event_t : public event_t
@@ -3150,6 +3250,20 @@ double raid_event_t::evaluate_raid_event_expression( sim_t* s, util::string_view
   // correct for "damage" type event
   if ( util::str_compare_ci( type_or_name, "damage" ) )
     type_or_name = "raid_damage_";
+
+  // DungeonRoute: seconds until everything of the pull running, or of the last one when its chained mobs outlive it, is
+  // dead (pull_event_t::fight_remains); 0 between pulls with nothing left. Other fight styles have no downtime to see:
+  // a ridiculously large number, like "in" without events. Here first, before "no events of that type" returns 0. (ClaudeSims)
+  if ( filter == "fight_remains" )
+  {
+    if ( s->fight_style != FIGHT_STYLE_DUNGEON_ROUTE )
+      return timespan_t::max().total_seconds();
+    pull_event_t* last = nullptr;
+    for ( const auto& e : s->raid_events )
+      if ( e->type == "pull" && e->num_starts > 0 && ( !last || e->pull > last->pull ) )
+        last = dynamic_cast<pull_event_t*>( e.get() );
+    return last ? last->fight_remains().total_seconds() : 0.0;
+  }
 
   // filter the list for raid events that match the type requested
   std::vector<raid_event_t*> matching_events;
