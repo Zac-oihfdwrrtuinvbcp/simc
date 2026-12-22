@@ -3059,6 +3059,27 @@ struct instant_poison_t : public rogue_poison_t
     impact_action = p->get_background_action<instant_poison_dd_t>(
       "instant_poison", p->spell.instant_poison->effectN( 1 ).trigger() );
   }
+
+  // This driver only passes its target on to the damage spell. Unless it can miss or be avoided, a full execute of its own does nothing else.
+  void execute() override
+  {
+    if ( sim->log || !player->in_combat || target->is_sleeping() || may_glance ||
+         ( may_miss && miss_chance( composite_hit(), target ) > 0 ) ||
+         ( may_dodge && dodge_chance( composite_expertise(), target ) > 0 ) ||
+         ( may_parry && player->position() == POSITION_FRONT ) )
+    {
+      rogue_poison_t::execute();
+      return;
+    }
+
+    // The crit roll of the full execute, to keep the same random numbers
+    if ( may_crit )
+      rng().roll( std::max( composite_crit_chance() * composite_crit_chance_multiplier() +
+                            composite_target_crit_chance( target ) * composite_crit_chance_multiplier() +
+                            target->cache.crit_avoidance(), 0.0 ) );
+
+    impact_action->execute_on_target( target );
+  }
 };
 
 // Wound Poison =============================================================
@@ -3975,6 +3996,19 @@ struct blade_flurry_attack_t : public rogue_attack_t
     }
 
     return m;
+  }
+
+  // Every copy of one hit has the same caster stats: snapshot them once, then only the target's part per copy
+  void execute() override
+  {
+    if ( !pre_execute_state && sim->active_enemies > 2 )
+    {
+      pre_execute_state = get_state();
+      pre_execute_state->target = target;
+      snapshot_state( pre_execute_state, amount_type( pre_execute_state ) );
+    }
+
+    rogue_attack_t::execute();
   }
 
   void init() override
