@@ -372,7 +372,9 @@ double basic_rng_t<Engine>::exponential( double nu )
 template <typename Engine>
 double basic_rng_t<Engine>::exgauss( double gauss_mean, double gauss_stddev, double exp_nu )
 {
-  return gauss( gauss_mean, gauss_stddev ) + exponential( exp_nu );
+  // Separate statements: the order of the two draws must not depend on the compiler
+  double e = exponential( exp_nu );
+  return gauss( gauss_mean, gauss_stddev ) + e;
 }
 
 /// Timespan uniform distribution in the range [min..max)
@@ -427,7 +429,8 @@ timespan_t basic_rng_t<Engine>::exponential( timespan_t nu )
 template <typename Engine>
 timespan_t basic_rng_t<Engine>::exgauss( timespan_t mean, timespan_t stddev, timespan_t nu )
 {
-  return gauss( mean, stddev ) + exponential( nu );
+  timespan_t e = exponential( nu );
+  return gauss( mean, stddev ) + e;
 }
 
 template <typename Engine>
@@ -449,7 +452,8 @@ timespan_t basic_rng_t<Engine>::gauss( truncated_gauss_t& g )
 template <typename Engine>
 timespan_t basic_rng_t<Engine>::exgauss( truncated_gauss_t& g, timespan_t nu )
 {
-  return gauss( g ) + exponential( nu );
+  timespan_t e = exponential( nu );
+  return gauss( g ) + e;
 }
 
 template <typename Engine>

@@ -158,6 +158,12 @@ void dbc_proc_callback_t::deactivate_with_buff( buff_t* buff, bool init )
 void dbc_proc_callback_t::trigger( const proc_data_t& source_data, player_t* target, action_state_t* state,
                                    proc_trigger_type_e type )
 {
+  // An RPPM proc is attempted once per moment (real_ppm_t::trigger), so every further target of an AoE hit fails. That is most
+  // attempts of an AoE sim: leave before the other checks, none of which has side effects.
+  if ( rppm && trigger_type == trigger_fn_type::NONE && !target_specific_cooldown && !listener->sim->debug &&
+       rppm->get_last_trigger_attempt() == listener->sim->current_time() )
+    return;
+
   auto cd = get_cooldown( target );
   if ( cd && cd->down() )
     return;
