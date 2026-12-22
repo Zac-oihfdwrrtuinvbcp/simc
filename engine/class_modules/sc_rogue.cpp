@@ -3112,6 +3112,27 @@ struct instant_poison_t : public rogue_poison_t
     impact_action = p->get_background_action<instant_poison_dd_t>(
       "instant_poison", p->spell.instant_poison->effectN( 1 ).trigger() );
   }
+
+  // This driver only passes its target on to the damage spell. Unless it can miss or be avoided, a full execute of its own does nothing else.
+  void execute() override
+  {
+    if ( sim->log || !player->in_combat || target->is_sleeping() || may_glance ||
+         ( may_miss && miss_chance( composite_hit(), target ) > 0 ) ||
+         ( may_dodge && dodge_chance( composite_expertise(), target ) > 0 ) ||
+         ( may_parry && player->position() == POSITION_FRONT ) )
+    {
+      rogue_poison_t::execute();
+      return;
+    }
+
+    // The crit roll of the full execute, to keep the same random numbers
+    if ( may_crit )
+      rng().roll( std::max( composite_crit_chance() * composite_crit_chance_multiplier() +
+                            composite_target_crit_chance( target ) * composite_crit_chance_multiplier() +
+                            target->cache.crit_avoidance(), 0.0 ) );
+
+    impact_action->execute_on_target( target );
+  }
 };
 
 // Wound Poison =============================================================

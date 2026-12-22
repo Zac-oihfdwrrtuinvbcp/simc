@@ -4853,7 +4853,8 @@ void twisted_horrors_tendril( special_effect_t& effect )
 
     void trigger( const proc_data_t& pd, player_t* t, action_state_t* s, proc_trigger_type_e type ) override
     {
-      if ( !range::contains( _targets, t->actor_spawn_index ) )
+      // Searched from the end: the enemies alive now were added last
+      if ( std::find( _targets.rbegin(), _targets.rend(), t->actor_spawn_index ) == _targets.rend() )
         dbc_proc_callback_t::trigger( pd, t, s, type );
     }
 
