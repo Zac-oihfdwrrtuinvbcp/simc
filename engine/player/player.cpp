@@ -309,6 +309,19 @@ struct player_cwc_event_t : public special_execute_event_t<player_cwc_event_t>
 
 // Player Ready Event =======================================================
 
+// Enemy whose action list holds nothing but a finished snapshot_stats: every add of a raid event or dungeon route, and Fluffy Pillow when it
+// does not fight a tank.
+bool is_idle_enemy( const player_t& p )
+{
+  if ( !p.is_enemy() || p.ready_type != READY_POLL || p.strict_sequence || !p.active_action_list )
+    return false;
+
+  return range::all_of( p.active_action_list->foreground_action_list, []( const action_t* a ) {
+    auto snapshot = dynamic_cast<const snapshot_stats_t*>( a );
+    return snapshot && ( snapshot->completed || a->player->nth_iteration() > 0 );
+  } );
+}
+
 struct player_ready_event_t : public player_event_t
 {
   player_ready_event_t( player_t& p, timespan_t delta_time ) : player_event_t( p, delta_time )
@@ -342,7 +355,11 @@ struct player_ready_event_t : public player_event_t
 
     if ( !p()->execute_action() )
     {
-      if ( p()->ready_type == READY_POLL )
+      if ( is_idle_enemy( *p() ) )
+      {
+        // Dummy enemies only have snapshot_stats, which is done. Polling them does nothing for the rest of their life.
+      }
+      else if ( p()->ready_type == READY_POLL )
       {
         timespan_t x = p()->available();
 
