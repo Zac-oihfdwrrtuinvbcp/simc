@@ -591,12 +591,11 @@ void collected_data_to_json( JsonOutput root, const ::report::json::report_confi
     node[ "mean_std_dev" ] = luck.mean_std_dev;
     node[ "count" ] = cd.dps_luck.n;
     node[ "variance_removed" ] = luck.variance_removed;
-    auto luck_mean = node[ "luck_mean" ].make_array();
-    auto slope = node[ "slope" ].make_array();
-    for ( size_t i = 0; i < luck_correction_t::SIZE; i++ )
+    for ( size_t i = 0; i < cd.dps_luck.names.size(); i++ )
     {
-      luck_mean.add( luck.luck_mean[ i ] );
-      slope.add( luck.slope[ i ] );
+      auto roll = node[ "rolls" ][ cd.dps_luck.names[ i ] ];
+      roll[ "luck_mean" ] = luck.luck_mean[ i ];
+      roll[ "slope" ] = luck.slope[ i ];
     }
   }
   add_non_zero( root, "dpse", cd.dpse );

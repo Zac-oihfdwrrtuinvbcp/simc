@@ -1647,9 +1647,17 @@ double action_t::calculate_direct_amount( action_state_t* state ) const
 
 double action_t::calculate_crit_damage_bonus( action_state_t* state ) const
 {
-  if ( state->result == RESULT_CRIT )
+  const bool crit = state->result == RESULT_CRIT;
+  const bool record_luck = sim->luck_correction && state->crit_roll_chance > 0 && state->crit_roll_chance < 1 &&
+                           ( crit || state->result == RESULT_HIT ) && !player->is_enemy();
+  const double bonus = crit || record_luck ? total_crit_bonus( state ) : 0.0;
+
+  if ( record_luck )
+    sim->luck_recorder.add( "crit_damage", 0, ( crit - state->crit_roll_chance ) * state->result_total * bonus );
+
+  if ( crit )
   {
-    state->result_crit_bonus = total_crit_bonus( state );
+    state->result_crit_bonus = bonus;
     state->result_total *= 1.0 + state->result_crit_bonus;
   }
   else

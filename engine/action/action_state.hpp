@@ -36,6 +36,7 @@ struct action_state_t : private noncopyable
   double          result_total;           // Total unmitigated result, including crit bonus, glance penalty, etc.
   double          result_mitigated;       // Result after mitigation / resist.
   double          result_absorbed;        // Result after absorption. *NOTENOTENOTE* Only filled after action_t::impact() call
+  double          crit_roll_chance = 0;  // luck_correction: chance this hit had to crit
   double          result_crit_bonus;      // Crit bonus multiplier used in the final calculation
   double          result_amount;          // Final (actual) result
   double          self_absorb_amount;     // The amount of damage reduced via personal absorbs such as shield_barrier.

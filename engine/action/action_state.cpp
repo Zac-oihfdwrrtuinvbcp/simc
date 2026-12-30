@@ -54,6 +54,7 @@ void action_state_t::initialize()
 {
   result       = RESULT_NONE;
   result_type  = result_amount_type::NONE;
+  crit_roll_chance = 0;
   block_result = BLOCK_RESULT_UNBLOCKED;
   result_raw = result_total = result_mitigated = result_absorbed = result_amount = self_absorb_amount = 0;
 }

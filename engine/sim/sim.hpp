@@ -96,6 +96,7 @@ struct sim_t : private sc_thread_t
   int current_iteration, iterations;
   double target_error;
   bool luck_correction = false;
+  luck_recorder_t luck_recorder; // this iteration's luck, if luck_correction
   role_e target_error_role;
   double current_error;
   double current_mean;

@@ -76,7 +76,8 @@ result_e spell_base_t::calculate_result( action_state_t* s ) const
 
     if ( may_crit )
     {
-      if ( rng().roll( std::max( s->composite_crit_chance(), 0.0 ) ) )
+      s->crit_roll_chance = std::max( s->composite_crit_chance(), 0.0 );
+      if ( rng().roll( s->crit_roll_chance ) )
         result = RESULT_CRIT;
     }
   }

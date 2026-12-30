@@ -2128,7 +2128,7 @@ bool buff_t::trigger( int stacks, double value, double chance, timespan_t durati
     if ( chance < 0 )
       chance = default_chance;
 
-    if ( !rng().roll( chance ) )
+    if ( !rng().roll( chance, name_str.c_str(), 0 ) )
       return false;
   }
 

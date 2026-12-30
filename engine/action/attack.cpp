@@ -307,6 +307,12 @@ result_e attack_t::calculate_result( action_state_t* s ) const
 
   assert( result != RESULT_NONE );
 
+  if ( sim->luck_correction && may_crit )
+  {
+    // specials roll for it after the hit, others have it in the table: there the chance of those that hit
+    s->crit_roll_chance = special ? std::min( 1.0, crit ) : std::min( 1.0, crit / std::max( 1e-9, 1.0 - miss - dodge - parry ) );
+  }
+
   // if we have a special, make a second roll for hit/crit
   if ( result == RESULT_HIT && special && may_crit )
   {

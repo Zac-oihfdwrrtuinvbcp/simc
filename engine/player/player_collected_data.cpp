@@ -353,7 +353,7 @@ void player_collected_data_t::collect_data( const player_t& p )
   dpse.add( sim_length ? total_iteration_dmg / sim_length : 0 );
   double dps_metric = uptime ? ( total_iteration_dmg / uptime ) : 0;
   if ( p.sim->luck_correction && !p.is_pet() && !p.is_enemy() )
-    dps_luck.add( p.iteration_luck, dps_metric );
+    dps_luck.add( p.sim->luck_recorder, dps_metric );
 
   compound_heal.add( total_iteration_heal );
   hps.add( uptime ? total_iteration_heal / uptime : 0 );
@@ -427,7 +427,7 @@ void player_collected_data_t::collect_data( const player_t& p )
     AUTO_LOCK( cd.target_metric_mutex );
     cd.target_metric.add( metric );
     if ( p.sim->luck_correction )
-      cd.target_metric_luck.add( p.iteration_luck, metric );
+      cd.target_metric_luck.add( p.sim->luck_recorder, metric );
   }
 }
 

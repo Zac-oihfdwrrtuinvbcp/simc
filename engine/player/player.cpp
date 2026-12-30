@@ -6317,7 +6317,6 @@ void player_t::datacollection_begin()
   iteration_absorb                      = 0.0;
   iteration_absorb_taken                = 0.0;
   iteration_dmg_taken                   = 0;
-  iteration_luck.fill( 0.0 );
   iteration_heal_taken                  = 0;
   active_during_iteration               = false;
 

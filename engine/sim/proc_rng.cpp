@@ -24,7 +24,7 @@ simple_proc_t::simple_proc_t( std::string_view n, player_t* p, double c )
 
 int simple_proc_t::trigger( action_state_t* )
 {
-  return player->rng().roll( chance );
+  return player->rng().roll( chance, name_str.c_str(), 0 );
 }
 
 real_ppm_t::real_ppm_t( std::string_view n, player_t* p, double f, double mod, unsigned s, blp b )
@@ -106,7 +106,7 @@ int real_ppm_t::trigger( action_state_t* )
   // that the amount of time that is added on each trigger attempt is capped at max_interval
   accumulated_blp += std::min( player->sim->current_time() - last_trigger_attempt, max_interval );
   double chance = proc_chance();
-  bool success = player->rng().roll( chance );
+  bool success = player->rng().roll( chance, name_str.c_str(), 0 );
 
   last_trigger_attempt = player->sim->current_time();
 
@@ -201,7 +201,7 @@ int accumulated_rng_t::trigger( action_state_t* state )
     chance = max_count > 0 && trigger_count >= max_count ? 1.0 : proc_chance * trigger_count;
 
   assert( !std::isnan( chance ) ); // nan check
-  bool result = player->rng().roll( chance );
+  bool result = player->rng().roll( chance, name_str.c_str(), 0 );
 
   if ( player->sim->debug )
   {

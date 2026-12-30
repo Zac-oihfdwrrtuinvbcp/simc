@@ -19,6 +19,7 @@
 #include <iostream>
 #endif
 
+#include "util/luck_correction.hpp"
 #include "util/timespan.hpp"
 
 /** \ingroup SC_RNG
@@ -92,8 +93,11 @@ public:
   /// Uniform distribution in range [0..1)
   double real();
 
-  /// Bernoulli Distribution
-  bool roll( double chance );
+  /// Bernoulli Distribution. The name (line 0) or place in the code is only for luck_correction
+  bool roll( double chance, const char* name = __builtin_FILE(), int line = __builtin_LINE() );
+
+  /// luck_correction: where the outcome of every roll is recorded
+  luck_recorder_t* luck = nullptr;
 
   /// Uniform distribution in the range [min..max)
   double range( double min, double max );
@@ -258,11 +262,14 @@ inline double basic_rng_t<Engine>::real()
 
 /// Bernoulli Distribution
 template <typename Engine>
-bool basic_rng_t<Engine>::roll( double chance )
+bool basic_rng_t<Engine>::roll( double chance, const char* name, int line )
 {
   if ( chance <= 0 ) return false;
   if ( chance >= 1 ) return true;
-  return real() < chance;
+  const bool result = real() < chance;
+  if ( luck )
+    luck->add( name, line, result - chance );
+  return result;
 }
 
 /// Uniform distribution in the range [min..max)

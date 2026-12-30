@@ -1807,6 +1807,8 @@ void sim_t::reset()
 {
   print_debug( "Resetting Simulator" );
 
+  luck_recorder.reset();
+
   if ( deterministic )
     seed = rng().reseed();
 
@@ -2667,6 +2669,8 @@ void sim_t::init()
     }
   }
   _rng.seed( seed + thread_index );
+  if ( luck_correction )
+    _rng.luck = &luck_recorder;
 
   if (   queue_lag.stddev == 0_ms )   queue_lag.stddev =   queue_lag.mean * 0.25;
   if (     gcd_lag.stddev == 0_ms )     gcd_lag.stddev =     gcd_lag.mean * 0.25;

@@ -427,7 +427,6 @@ struct player_t : public actor_t
 
   // Damage
   double iteration_dmg, priority_iteration_dmg, iteration_dmg_taken; // temporary accumulators
-  luck_correction_t::luck_t iteration_luck{}; // outcome - chance of this iteration's known rolls
   double dpr;
   struct incoming_damage_entry_t {
     timespan_t time;
