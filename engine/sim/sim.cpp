@@ -2176,6 +2176,12 @@ void sim_t::analyze_error()
       {
         current_error = sim_t::distribution_mean_error( *this, cd.target_metric ) / current_mean;
       }
+      if ( luck_correction )
+      {
+        const auto luck = cd.target_metric_luck.analyze();
+        current_mean = luck.mean;
+        current_error = current_mean != 0 ? confidence_estimator * luck.mean_std_dev / current_mean : 0;
+      }
     }
   }
   else
@@ -2204,6 +2210,12 @@ void sim_t::analyze_error()
           else
           {
              double error = sim_t::distribution_mean_error( *this, cd.target_metric ) / mean;
+             if ( luck_correction )
+             {
+               const auto luck = cd.target_metric_luck.analyze();
+               mean = luck.mean;
+               error = confidence_estimator * luck.mean_std_dev / mean;
+             }
              if ( error > current_error )
               current_error = error;
           }
@@ -3803,6 +3815,7 @@ void sim_t::create_options()
   add_option( opt_int( "iterations", iterations ) );
   add_option( opt_bool( "cleanup_threads", cleanup_threads ) );
   add_option( opt_float( "target_error", target_error ) );
+  add_option( opt_bool( "luck_correction", luck_correction ) );
   add_option( opt_func( "target_error_role", parse_target_error_role ) );
   add_option( opt_int( "analyze_error_interval", analyze_error_interval ) );
   add_option( opt_func( "process_priority", parse_process_priority ) );

@@ -9,6 +9,7 @@
 
 #include "sc_enums.hpp"
 #include "util/concurrency.hpp"
+#include "util/luck_correction.hpp"
 #include "util/sample_data.hpp"
 #include "util/timeline.hpp"
 
@@ -57,6 +58,9 @@ struct player_collected_data_t
   // Metric used to end simulations early
   extended_sample_data_t target_metric;
   mutex_t target_metric_mutex;
+
+  // luck_correction=1: DPS and the target metric with the luck of known rolls taken out
+  luck_correction_t dps_luck, target_metric_luck;
 
   std::vector<simple_sample_data_t> resource_lost, resource_gained, resource_overflowed;
   struct resource_timeline_t

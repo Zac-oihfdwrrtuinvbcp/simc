@@ -994,7 +994,17 @@ statistical_data_t metric_data( const player_t* player, scale_metric_e metric )
 
   switch ( metric )
   {
-    case SCALE_METRIC_DPS:       return collect( d.dps );
+    case SCALE_METRIC_DPS:
+    {
+      auto dps = collect( d.dps );
+      if ( player->sim->luck_correction && d.dps_luck.n > 0 )
+      {
+        const auto luck = d.dps_luck.analyze();
+        dps.mean = luck.mean;
+        dps.mean_std_dev = luck.mean_std_dev;
+      }
+      return dps;
+    }
     case SCALE_METRIC_DPSE:      return collect( d.dpse );
     case SCALE_METRIC_HPS:       return collect( d.hps );
     case SCALE_METRIC_HPSE:      return collect( d.hpse );

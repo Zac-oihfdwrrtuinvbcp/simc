@@ -583,6 +583,22 @@ void collected_data_to_json( JsonOutput root, const ::report::json::report_confi
     add_non_zero( root, "prioritydps", cd.prioritydps );
   }
   add_non_zero( root, "dps", cd.dps );
+  if ( sim.luck_correction && cd.dps_luck.n > 0 )
+  {
+    const auto luck = cd.dps_luck.analyze();
+    auto node = root[ "dps_luck" ];
+    node[ "mean" ] = luck.mean;
+    node[ "mean_std_dev" ] = luck.mean_std_dev;
+    node[ "count" ] = cd.dps_luck.n;
+    node[ "variance_removed" ] = luck.variance_removed;
+    auto luck_mean = node[ "luck_mean" ].make_array();
+    auto slope = node[ "slope" ].make_array();
+    for ( size_t i = 0; i < luck_correction_t::SIZE; i++ )
+    {
+      luck_mean.add( luck.luck_mean[ i ] );
+      slope.add( luck.slope[ i ] );
+    }
+  }
   add_non_zero( root, "dpse", cd.dpse );
 
   if ( p.role == ROLE_TANK || p.role == ROLE_HEAL )

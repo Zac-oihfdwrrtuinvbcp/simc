@@ -8051,6 +8051,26 @@ struct roll_the_bones_t : public buff_t
     }
   }
 
+  // luck_correction: this roll's result minus the chance it had, per tier (2 to 4, tier 1 follows from them)
+  void collect_luck( unsigned rolled, bool loaded_dice )
+  {
+    const auto& odds = rogue->options.fixed_rtb_odds;
+    const double odd_sum = range::accumulate( odds, 0.0 );
+    const bool no_ones = rogue->is_ptr() && rogue->talent.outlaw.better_lucky_than_good->ok();
+
+    for ( size_t i = 0; i < odds.size(); i++ )
+    {
+      auto tier = as<unsigned>( i ) + 1 + ( loaded_dice ? 1 : 0 );
+      if ( no_ones )
+        tier = std::max( tier, 2U );
+      tier = std::min( tier, 4U );
+      if ( tier > 1 )
+        rogue->iteration_luck[ tier - 2 ] -= odds[ i ] / odd_sum;
+    }
+    if ( rolled > 1 )
+      rogue->iteration_luck[ rolled - 2 ] += 1.0;
+  }
+
   unsigned random_roll( bool loaded_dice )
   {
     unsigned num_buffs = 0;
@@ -8114,6 +8134,9 @@ struct roll_the_bones_t : public buff_t
     }
 
     num_buffs = std::clamp( num_buffs, 1U, 4U );
+
+    if ( rogue->sim->luck_correction )
+      collect_luck( num_buffs, loaded_dice );
 
     return num_buffs;
   }

@@ -95,6 +95,7 @@ struct sim_t : private sc_thread_t
   double vary_combat_length;
   int current_iteration, iterations;
   double target_error;
+  bool luck_correction = false;
   role_e target_error_role;
   double current_error;
   double current_mean;
