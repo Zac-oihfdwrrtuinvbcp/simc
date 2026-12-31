@@ -56,6 +56,16 @@ struct adds_event_t final : public raid_event_t
   bool same_duration;
   bool finite_health;
   double vulnerable;
+  std::string merge_into_str;            // DungeonRoute: the adds are this enemy of the pull, split up. It is invulnerable while the event runs, they
+                                         // share its current health evenly, can die, and it loses merge_pct% of what they lost when the event ends
+  double merge_pct;
+  timespan_t merge_delay;                // the event ends this long after the last add died, if that is earlier than its duration
+  player_t* merge_target;                // only while the event runs
+  std::vector<double> dmg_taken_before;  // per add, at the start: iteration_dmg_taken counts the whole iteration
+  event_t* merge_event;
+  std::string arrive_str;                // seconds after the start each add comes: 0:2:3.5 (the last one goes for the adds after it)
+  std::vector<timespan_t> arrive;
+  std::vector<event_t*> arrive_events;   // adds still to come
 
   adds_event_t( sim_t* s, util::string_view options_str )
     : raid_event_t( s, "adds" ),
@@ -79,7 +89,11 @@ struct adds_event_t final : public raid_event_t
       enemy_type( ENEMY_ADD ),
       same_duration( false ),
       finite_health( false ),
-      vulnerable( 0.0 )
+      vulnerable( 0.0 ),
+      merge_pct( 100.0 ),
+      merge_delay( 0_ms ),
+      merge_target( nullptr ),
+      merge_event( nullptr )
   {
     add_option( opt_string( "master", master_str ) );
     add_option( opt_float( "count", count ) );
@@ -98,8 +112,24 @@ struct adds_event_t final : public raid_event_t
     add_option( opt_bool( "same_duration", same_duration ) );
     add_option( opt_bool( "finite_health", finite_health ) );
     add_option( opt_float( "vulnerable", vulnerable ) );
+    add_option( opt_string( "merge_into", merge_into_str ) );
+    add_option( opt_float( "merge_pct", merge_pct, 0.0, 100.0 ) );
+    add_option( opt_timespan( "merge_delay", merge_delay ) );
+    add_option( opt_string( "arrive", arrive_str ) );
 
     parse_options( options_str );
+
+    if ( !merge_into_str.empty() )
+    {
+      if ( sim->fight_style != FIGHT_STYLE_DUNGEON_ROUTE || pull <= 0 )
+        throw std::invalid_argument( "merge_into= requires a DungeonRoute event with pull=." );
+
+      merge_into_str = "Pull_" + util::to_string( pull ) + "_" + merge_into_str;
+      finite_health = true;
+    }
+
+    for ( auto t : util::string_split<util::string_view>( arrive_str, ":" ) )
+      arrive.push_back( timespan_t::from_seconds( util::to_double( t ) ) );
 
     if ( !master_str.empty() )
     {
@@ -272,6 +302,8 @@ struct adds_event_t final : public raid_event_t
         p->race                              = race;
         p->type                              = enemy_type;
         adds.push_back( p );
+        if ( !merge_into_str.empty() )
+          p->register_on_demise_callback( p, [ this ]( player_t* ) { merge_add_demise(); } );
       }
     }
   }
@@ -286,10 +318,162 @@ struct adds_event_t final : public raid_event_t
     }
   }
 
+  // merge_into: the enemy leaves and the adds are what is left of it
+  void merge_start()
+  {
+    dmg_taken_before.clear();
+    for ( auto* add : adds )
+      dmg_taken_before.push_back( add->iteration_dmg_taken );
+
+    merge_target = sim->find_player( merge_into_str );
+    if ( merge_target && ( merge_target->is_sleeping() || adds_to_remove == 0 ) )
+      merge_target = nullptr;
+    if ( !merge_target )
+      return;
+
+    // As the invulnerable raid event does it
+    merge_target->clear_debuffs();
+    merge_target->debuffs.invulnerable->increment();
+    health = merge_target->resources.current[ RESOURCE_HEALTH ] / adds_to_remove;
+    for ( auto* p : sim->player_non_sleeping_list )
+    {
+      p->in_combat = true;
+      p->halt();
+    }
+    for ( auto* p : sim->player_non_sleeping_list )
+      p->acquire_target( retarget_source::ACTOR_INVULNERABLE, merge_target );
+  }
+
+  // merge_into: the enemy comes back without what the adds lost. It keeps 1 health, so that it dies to the next hit like any other.
+  void merge_finish()
+  {
+    event_t::cancel( merge_event );
+    if ( !merge_target )
+      return;
+
+    double damage = 0;
+    for ( size_t i = 0; i < adds_to_remove; i++ )
+      damage += std::min( health, adds[ i ]->iteration_dmg_taken - dmg_taken_before[ i ] );  // without the overkill
+
+    double loss = std::min( damage * merge_pct / 100.0, merge_target->resources.current[ RESOURCE_HEALTH ] - 1.0 );
+    sim->print_log( "{} took {:.0f} damage, {} loses {:.0f} health", name, damage, *merge_target, std::max( 0.0, loss ) );
+    if ( loss > 0 )
+      merge_target->resource_loss( RESOURCE_HEALTH, loss );
+
+    merge_target->debuffs.invulnerable->decrement();
+    for ( auto* p : sim->player_non_sleeping_list )
+      p->acquire_target( retarget_source::ACTOR_VULNERABLE, merge_target );
+    merge_target = nullptr;
+  }
+
+  // merge_into: with all of them dead the enemy doesn't wait for the end of the event
+  void merge_add_demise()
+  {
+    struct merge_event_t : public event_t
+    {
+      adds_event_t* adds_event;
+
+      merge_event_t( adds_event_t* e, timespan_t delay ) : event_t( *e->sim, delay ), adds_event( e )
+      {
+      }
+
+      const char* name() const override
+      {
+        return "adds_merge";
+      }
+
+      void execute() override
+      {
+        adds_event->merge_event = nullptr;
+        event_t::cancel( adds_event->duration_event );
+        adds_event->finish();
+      }
+    };
+
+    if ( !is_up || !merge_target || merge_event || !arrive_events.empty() || !duration_event ||
+         duration_event->remains() <= merge_delay ||
+         range::any_of( adds, []( const pet_t* add ) { return !add->is_sleeping(); } ) )
+      return;
+
+    merge_event = make_event<merge_event_t>( *sim, this, merge_delay );
+  }
+
+  void spawn_add( size_t i, timespan_t add_duration, double x_offset, double y_offset )
+  {
+    adds[ i ]->summon( add_duration );
+
+    // Adds die when their health runs out instead of only when their duration ends. pet_t::init_resources() gives
+    // pets their owner's health, so set the add's own health afterwards.
+    if ( finite_health )
+    {
+      auto& r = adds[ i ]->resources;
+      r.infinite_resource[ RESOURCE_HEALTH ] = false;
+      r.initial[ RESOURCE_HEALTH ] = r.max[ RESOURCE_HEALTH ] = r.current[ RESOURCE_HEALTH ] = health;
+    }
+
+    adds[ i ]->x_position = x_offset + spawn_x_coord;
+    adds[ i ]->y_position = y_offset + spawn_y_coord;
+
+    if ( vulnerable > 0 )
+    {
+      adds[ i ]->debuffs.vulnerable->increment( 1, vulnerable );
+    }
+
+    if ( sim->log )
+    {
+      if ( x_offset != 0 || y_offset != 0 )
+      {
+        sim->out_log.printf( "New add spawned at %f, %f.", x_offset, y_offset );
+      }
+    }
+  }
+
+  struct arrive_event_t : public event_t
+  {
+    adds_event_t* adds_event;
+    size_t index;
+    timespan_t add_duration;
+    double x_offset, y_offset;
+
+    arrive_event_t( adds_event_t* e, timespan_t t, size_t i, timespan_t d, double x, double y )
+      : event_t( *e->sim, t ), adds_event( e ), index( i ), add_duration( d ), x_offset( x ), y_offset( y )
+    {
+    }
+
+    const char* name() const override
+    {
+      return "adds_arrive";
+    }
+
+    void execute() override
+    {
+      auto& pending = adds_event->arrive_events;
+      pending.erase( range::find( pending, static_cast<event_t*>( this ) ) );
+      adds_event->spawn_add( index, add_duration, x_offset, y_offset );
+      adds_event->regenerate_cache();
+      for ( auto* p : adds_event->affected_players )
+        if ( p->is_player() )
+          p->trigger_ready();
+    }
+  };
+
+  void reset() override
+  {
+    raid_event_t::reset();
+
+    // The events themselves are gone with the iteration
+    merge_target = nullptr;
+    merge_event  = nullptr;
+    arrive_events.clear();
+  }
+
   void _start() override
   {
     adds_to_remove = static_cast<size_t>(
         util::round( std::max( 0.0, sim->rng().range( count - count_range, count + count_range ) ) ) );
+
+    if ( !merge_into_str.empty() )
+      merge_start();
 
     double x_offset      = 0;
     double y_offset      = 0;
@@ -328,32 +512,11 @@ struct adds_event_t final : public raid_event_t
         add_lifetimes.push_back( add_duration );
       }
 
-      adds[ i ]->summon( add_duration );
-
-      // Adds die when their health runs out instead of only when their duration ends. pet_t::init_resources() gives
-      // pets their owner's health, so set the add's own health afterwards.
-      if ( finite_health )
-      {
-        auto& r = adds[ i ]->resources;
-        r.infinite_resource[ RESOURCE_HEALTH ] = false;
-        r.initial[ RESOURCE_HEALTH ] = r.max[ RESOURCE_HEALTH ] = r.current[ RESOURCE_HEALTH ] = health;
-      }
-
-      adds[ i ]->x_position = x_offset + spawn_x_coord;
-      adds[ i ]->y_position = y_offset + spawn_y_coord;
-
-      if ( vulnerable > 0 )
-      {
-        adds[ i ]->debuffs.vulnerable->increment( 1, vulnerable );
-      }
-
-      if ( sim->log )
-      {
-        if ( x_offset != 0 || y_offset != 0 )
-        {
-          sim->out_log.printf( "New add spawned at %f, %f.", x_offset, y_offset );
-        }
-      }
+      timespan_t late = arrive.empty() ? 0_ms : arrive[ std::min( i, arrive.size() - 1 ) ];
+      if ( late > 0_ms && late < add_duration )
+        arrive_events.push_back( make_event<arrive_event_t>( *sim, this, late, i, add_duration - late, x_offset, y_offset ) );
+      else
+        spawn_add( i, add_duration, x_offset, y_offset );
     }
 
     if ( !add_lifetimes.empty() )
@@ -378,10 +541,17 @@ struct adds_event_t final : public raid_event_t
     {
       adds_to_remove = adds.size();
     }
+    for ( auto*& e : arrive_events )
+      event_t::cancel( e );
+    arrive_events.clear();
+
     for ( size_t i = 0; i < adds_to_remove; i++ )
     {
       adds[ i ]->dismiss();
     }
+
+    if ( !merge_into_str.empty() )
+      merge_finish();
 
     if ( enemy_type == ENEMY_ADD_BOSS )
     {

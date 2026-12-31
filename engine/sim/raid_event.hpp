@@ -105,6 +105,8 @@ private:
   virtual void _finish() = 0;
   void activate( util::string_view reason );
   void start();
+
+protected:
   void finish();
 
   bool is_up;
